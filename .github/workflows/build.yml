@@ -1,0 +1,110 @@
+name: Build PS2 Emulator Mobile APK
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.29.3"
+          channel: "stable"
+          cache: true
+
+      - name: Generate Android platform files
+        run: flutter create --platforms=android .
+
+      - name: Remove test directory
+        run: rm -rf test
+
+      - name: Configure Android manifest permissions and RTL
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest_path.exists():
+              content = manifest_path.read_text(encoding="utf-8")
+              permissions = [
+                  '<uses-permission android:name="android.permission.INTERNET" />',
+                  '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+                  '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />',
+                  '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />',
+                  '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+              ]
+              for perm in permissions:
+                  if perm not in content and "<application" in content:
+                      content = content.replace("<application", perm + "\n    <application", 1)
+
+              if 'android:supportsRtl="true"' not in content:
+                  content = content.replace("<application", '<application android:supportsRtl="true"', 1)
+
+              if 'android:usesCleartextTraffic="true"' not in content:
+                  content = content.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+
+              manifest_path.write_text(content, encoding="utf-8")
+
+          for gradle_file in Path("android").rglob("*.gradle*"):
+              if gradle_file.is_file():
+                  g_text = gradle_file.read_text(encoding="utf-8")
+                  g_text = g_text.replace(
+                      "https://repo.maven.apache.org/maven2",
+                      "https://maven-central.storage-download.googleapis.com/maven2",
+                  )
+                  gradle_file.write_text(g_text, encoding="utf-8")
+
+          props_path = Path("android/gradle.properties")
+          if props_path.exists():
+              p_text = props_path.read_text(encoding="utf-8")
+              if "org.gradle.jvmargs" not in p_text:
+                  p_text += "\norg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g\n"
+              props_path.write_text(p_text, encoding="utf-8")
+          PY
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-v1-${{ hashFiles('pubspec.yaml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-v1-
+            gradle-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2"
+        run: |
+          for attempt in 1 2 3 4; do
+            echo "Building APK attempt $attempt..."
+            if flutter build apk --release; then
+              exit 0
+            fi
+            sleep $((attempt * 12))
+          done
+          exit 1
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps2-station-emulator-apk
+          path: build/app/outputs/flutter-apk/app-release.apk

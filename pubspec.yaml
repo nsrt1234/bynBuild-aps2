@@ -1,0 +1,16 @@
+name: ps2_station_emulator
+description: واجهة محاكي PlayStation 2 للموبايل لإدارة ملفات الألعاب (ISO/CHD/BIN)، ملفات BIOS، إعدادات رفع الرسوم (1x-6x)، وأزرار التحكم الكاملة.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  file_picker: ^8.1.7
+  shared_preferences: ^2.3.3
+
+flutter:
+  uses-material-design: true
